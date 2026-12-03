@@ -59,13 +59,6 @@ def text_png(path, lines):
             d.text((x, y), c, font=f, fill=(255, 255, 255, 255)); x += w + track
     img.save(path)
 
-def sub_png(path, txt, size=40, y=1520):
-    img = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
-    f = ImageFont.truetype(FONT_DIR + 'Inter-Medium.otf', size)
-    l, t, r, b = d.textbbox((0, 0), txt, font=f); x = (W - (r - l)) / 2
-    d.rounded_rectangle((x - 28, y - 18, x + (r - l) + 28, y + (b - t) + 26), radius=14, fill=(0, 0, 0, 150))
-    d.text((x - l, y - t), txt, font=f, fill=(255, 255, 255, 255)); img.save(path)
-
 FILL = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
 
 def shot_filter(src, t, fx, idx, nframes):
@@ -81,9 +74,6 @@ def shot_filter(src, t, fx, idx, nframes):
         v += f",fade=t=in:st=0:d={min(0.2, nframes / FPS):.3f}:color=white"
     return v
 
-INTRO_SUBS = [(1.15, 3.65, 'Beautiful makeup starts with beautiful skin'),
-              (4.0, 7.3, 'Makeup đẹp phải bắt đầu từ một làn da đẹp')]
-
 def run(*args):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', *args], check=True)
 
@@ -91,9 +81,8 @@ def main():
     ap = argparse.ArgumentParser()
     for k in ('main', 'net', 'hands', 'voice', 'music', 'beats'):
         ap.add_argument('--' + k, required=True)
-    ap.add_argument('--voice-start', type=float, default=3.95)  # chỉ lấy câu "Một makeup đẹp ... làn da đẹp"
-    ap.add_argument('--voice-end', type=float, default=7.3)
-    ap.add_argument('--subs', action='store_true', help='thêm phụ đề cho đoạn giọng nói')
+    ap.add_argument('--voice-start', type=float, default=0.95)  # "beautiful makeup ... làn da đẹp"
+    ap.add_argument('--voice-end', type=float, default=7.25)
     ap.add_argument('--out', default='recap.mp4')
     a = ap.parse_args()
     srcs = {'main': a.main, 'net': a.net, 'hands': a.hands}
@@ -152,31 +141,36 @@ def main():
         '-c:a', 'pcm_s16le', '-f', 'mov', body)
 
     # 2) Chèn đoạn giọng nói tại beat VOICE_AT_BEAT (cắt đúng frame)
+    #    J-cut: tiếng nói vào sớm hơn hình LEAD giây, chồng lên lúc nhạc đang nhỏ dần;
+    #    hết câu, tiếng nói nhỏ dần chồng lên lúc nhạc vào lại -> không bị khựng.
+    LEAD, MUSIC_OUT, MUSIC_IN, TAIL = 0.35, 1.4, 0.6, 0.35
     cut_f = round(beats[VOICE_AT_BEAT] * FPS)
     cut = cut_f / FPS
     vs, ve = a.voice_start, a.voice_end
-    dur = ve - vs
+    ins_f = round((ve - vs - LEAD) * FPS)      # độ dài hình của đoạn giọng nói (frame)
+    ins = ins_f / FPS
+    vdur = LEAD + ins + TAIL                   # độ dài tiếng nói (có phần chồng 2 đầu)
+    SR, CL = 'sample_rates=44100', 'channel_layouts=stereo'
+    ms = lambda x: int(round(x * 1000))
     fc = (f"[0:v]trim=end_frame={cut_f},setpts=PTS-STARTPTS[v1];"
           f"[0:v]trim=start_frame={cut_f},setpts=PTS-STARTPTS[v3];"
-          f"[0:a]atrim=0:{cut:.4f},asetpts=PTS-STARTPTS,afade=t=out:st={cut-0.6:.4f}:d=0.6[a1];"
-          f"[0:a]atrim=start={cut:.4f},asetpts=PTS-STARTPTS,afade=t=in:d=0.3[a3];"
-          f"[1:v]{FILL},fps={FPS},setsar=1,trim={vs}:{ve},setpts=PTS-STARTPTS[vv0];")
-    inputs, last = ['-i', body, '-i', a.voice], 'vv0'
-    for j, (s, e, txt) in enumerate(INTRO_SUBS if a.subs else []):
-        s, e = s - vs, e - vs
-        png = os.path.join(tmp, f'sub{j}.png'); sub_png(png, txt)
-        inputs += ['-loop', '1', '-t', f'{dur:.3f}', '-i', png]
-        fc += (f"[{j+2}:v]format=rgba,fade=t=in:st={s}:d=0.2:alpha=1,fade=t=out:st={e-0.2}:d=0.2:alpha=1[s{j}];"
-               f"[{last}][s{j}]overlay=enable='between(t,{s},{e})'[vv{j+1}];")
-        last = f'vv{j+1}'
-    fc += (f"[{last}]format=yuv420p[v2];"
-           f"[1:a]atrim={vs}:{ve},asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo,"
-           f"afade=t=in:d=0.08,afade=t=out:st={dur-0.25:.3f}:d=0.25[a2];"
-           f"[a1]aformat=sample_rates=44100:channel_layouts=stereo[a1f];"
-           f"[a3]aformat=sample_rates=44100:channel_layouts=stereo[a3f];"
-           f"[v1][a1f][v2][a2][v3][a3f]concat=n=3:v=1:a=1[v][a]")
-    run(*inputs, '-filter_complex', fc, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium',
-        '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', a.out)
+          f"[1:v]{FILL},fps={FPS},setsar=1,trim=start={vs + LEAD:.4f},setpts=PTS-STARTPTS,"
+          f"trim=end_frame={ins_f},format=yuv420p[v2];"
+          f"[v1][v2][v3]concat=n=3:v=1:a=0[v];"
+          # nhạc phần 1: nhỏ dần mượt (đường cong qsin) tới điểm cắt
+          f"[0:a]atrim=0:{cut:.4f},asetpts=PTS-STARTPTS,aformat={SR}:{CL},"
+          f"afade=t=out:st={cut - MUSIC_OUT:.4f}:d={MUSIC_OUT}:curve=qsin[a1];"
+          # tiếng nói: vào sớm LEAD giây, ra muộn TAIL giây
+          f"[1:a]atrim={vs:.4f}:{vs + vdur:.4f},asetpts=PTS-STARTPTS,aformat={SR}:{CL},"
+          f"afade=t=in:d={LEAD}:curve=qsin,afade=t=out:st={vdur - TAIL - 0.15:.4f}:d={TAIL + 0.15:.3f}:curve=qsin,"
+          f"adelay={ms(cut - LEAD)}|{ms(cut - LEAD)}[a2];"
+          # nhạc phần 2: tiếp tục từ điểm cắt, lớn dần lại
+          f"[0:a]atrim=start={cut:.4f},asetpts=PTS-STARTPTS,aformat={SR}:{CL},"
+          f"afade=t=in:d={MUSIC_IN}:curve=qsin,adelay={ms(cut + ins)}|{ms(cut + ins)}[a3];"
+          f"[a1][a2][a3]amix=inputs=3:normalize=0:duration=longest[a]")
+    run('-i', body, '-i', a.voice, '-filter_complex', fc, '-map', '[v]', '-map', '[a]',
+        '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', a.out)
     print(f'Xong: {a.out} – {len(SHOTS)} cảnh khác nhau, giọng nói chèn tại {cut:.2f}s')
 
 if __name__ == '__main__':
