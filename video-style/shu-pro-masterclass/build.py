@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Dựng lại recap "shu uemura – SHU PRO MASTER CLASS" theo phong cách video mẫu.
 
-python3 build.py --src video_goc.mov --music nhac.m4a --beats beats.json --out recap.mp4
+python3 build.py --src video_goc.mov --music nhac.m4a --beats beats.json --out recap.mp4 \
+    [--keep-color] [--intro doan_mo.mov --intro-end 7.3]
+
+--keep-color : giữ màu gốc (không đen trắng / giảm màu)
+--intro      : đoạn mở giữ nguyên tiếng nói gốc, sau đó mới vào nhạc
 """
 import argparse, json, os, subprocess, tempfile
 from PIL import Image, ImageDraw, ImageFont
@@ -43,6 +47,8 @@ def text_png(path, lines, pad=0):
             x += w + track
     img.save(path)
 
+KEEP_COLOR = False
+
 def shot_filter(t, sat, fx, idx, nframes):
     lb = any(a <= t <= b for a, b in LETTERBOX)
     zoom = 1.07 if idx % 2 else 1.0  # punch-in xen kẽ
@@ -52,7 +58,9 @@ def shot_filter(t, sat, fx, idx, nframes):
              f"[b]scale=-2:900,crop={W}:900[fg];[bg][fg]overlay=0:(H-h)/2")
     else:
         v = f"scale={int(W*zoom)//2*2}:{int(H*zoom)//2*2},crop={W}:{H}"
-    v += f",eq=saturation={sat}:contrast={1.2 if sat < 0.5 else 1.08},fps={FPS},setsar=1,format=yuv420p"
+    if not KEEP_COLOR:
+        v += f",eq=saturation={sat}:contrast={1.2 if sat < 0.5 else 1.08}"
+    v += f",fps={FPS},setsar=1,format=yuv420p"
     if fx == 'flash':
         v += f",fade=t=in:st=0:d={min(0.2, nframes/FPS):.3f}:color=white"
     return v
@@ -61,7 +69,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--src', required=True); ap.add_argument('--music', required=True)
     ap.add_argument('--beats', required=True); ap.add_argument('--out', default='recap.mp4')
+    ap.add_argument('--keep-color', action='store_true')
+    ap.add_argument('--intro'); ap.add_argument('--intro-end', type=float, default=None)
     a = ap.parse_args()
+    global KEEP_COLOR
+    KEEP_COLOR = a.keep_color
+    final_out = a.out
+    if a.intro:
+        a.out = os.path.join(tempfile.mkdtemp(prefix='shu_'), 'recap_body.mp4')
     beats = json.load(open(a.beats))
     tmp = tempfile.mkdtemp(prefix='shu_')
 
@@ -123,7 +138,47 @@ def main():
                     '-map', '[vout]', '-map', '[aout]', '-t', f'{TOTAL:.3f}', '-r', str(FPS),
                     '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
                     '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', a.out], check=True)
-    print('Xong:', a.out, f'{len(SHOTS)} cảnh, {TOTAL:.1f}s')
+    if a.intro:
+        build_with_intro(a.intro, a.intro_end, a.out, final_out)
+    print('Xong:', final_out, f'{len(SHOTS)} cảnh')
+
+# Phụ đề cho đoạn mở (theo lời nói trong clip)
+INTRO_SUBS = [(1.15, 3.65, 'Beautiful makeup starts with beautiful skin'),
+              (4.0, 7.3, 'Makeup đẹp phải bắt đầu từ một làn da đẹp')]
+
+def sub_png(path, txt, size=40, y=1520):
+    """Phụ đề có nền tối bo góc, dễ đọc trên cảnh sáng."""
+    img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    f = ImageFont.truetype(FONT_DIR + 'Inter-Medium.otf', size)
+    l, t, r, b = d.textbbox((0, 0), txt, font=f)
+    x = (W - (r - l)) / 2
+    d.rounded_rectangle((x - 28, y - 18, x + (r - l) + 28, y + (b - t) + 26), radius=14, fill=(0, 0, 0, 150))
+    d.text((x - l, y - t), txt, font=f, fill=(255, 255, 255, 255))
+    img.save(path)
+
+def build_with_intro(intro, intro_end, body, out):
+    tmp = tempfile.mkdtemp(prefix='shu_intro_')
+    end = intro_end or float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+                                            '-of', 'csv=p=0', intro], capture_output=True, text=True).stdout)
+    inputs, fc = ['-i', intro, '-i', body], (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,"
+                                            f"crop={W}:{H},fps={FPS},setsar=1,trim=0:{end},setpts=PTS-STARTPTS[i0];")
+    last = 'i0'
+    for j, (s, e, txt) in enumerate(INTRO_SUBS):
+        png = os.path.join(tmp, f'sub{j}.png')
+        sub_png(png, txt)
+        inputs += ['-loop', '1', '-t', f'{end:.3f}', '-i', png]
+        fc += (f"[{j+2}:v]format=rgba,fade=t=in:st={s}:d=0.2:alpha=1,fade=t=out:st={e-0.2}:d=0.2:alpha=1[s{j}];"
+               f"[{last}][s{j}]overlay=enable='between(t,{s},{e})'[i{j+1}];")
+        last = f'i{j+1}'
+    fc += (f"[{last}]format=yuv420p[iv];"
+           f"[0:a]atrim=0:{end},asetpts=PTS-STARTPTS,aformat=sample_rates=44100:channel_layouts=stereo,"
+           f"afade=t=out:st={end-0.25}:d=0.25[ia];"
+           f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo[ba];"
+           f"[iv][ia][1:v][ba]concat=n=2:v=1:a=1[v][a]")
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', fc, '-map', '[v]', '-map', '[a]',
+                    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+                    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out], check=True)
 
 if __name__ == '__main__':
     main()
