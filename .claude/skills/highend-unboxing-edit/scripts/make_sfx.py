@@ -151,3 +151,26 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sfx")
     for name, fn in [("correct", correct), ("correct_bell", correct_bell), ("boing", boing), ("dun_dun", dun_dun), ("wrong", wrong), ("sad_trombone", sad_trombone)]:
         save(os.path.join(out, name + ".wav"), fn()); print("wrote", name)
+
+def vine_boom():          # meme "BOOM": deep sub-bass drop + distorted thump, for crash-zoom / repeated-line hits
+    t = np.arange(int(1.4 * SR)) / SR
+    f = 55 + 70 * np.exp(-t / 0.06)
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.35 * np.sin(4 * np.pi * np.cumsum(f) / SR)
+    x = np.tanh(3.0 * x) * (1 - np.exp(-t / 0.002)) * np.exp(-t / 0.35)
+    n = np.random.default_rng(3).standard_normal(len(t)) * np.exp(-t / 0.015) * 0.4
+    return 0.9 * (x + n) / np.max(np.abs(x + n))
+
+def record_scratch():     # DJ record scratch "wiki-wiik" (awkward / wait-what moments)
+    t = np.arange(int(0.55 * SR)) / SR
+    sp = np.where(t < 0.22, np.sin(np.pi * t / 0.22), -np.sin(np.pi * (t - 0.22) / 0.33))
+    ph = np.cumsum(900 * sp) / SR
+    rng = np.random.default_rng(5); n = rng.standard_normal(len(t))
+    x = np.sin(2 * np.pi * ph * 3) * 0.5 + n * np.abs(sp) * 0.6
+    from numpy.fft import rfft, irfft
+    X = rfft(x); fr = np.fft.rfftfreq(len(x), 1 / SR); X[(fr < 300) | (fr > 5000)] = 0; x = irfft(X, len(x))
+    return 0.85 * x * np.abs(sp) ** 0.5 / np.max(np.abs(x))
+
+if __name__ == "__main__":
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sfx")
+    for name, fn in [("vine_boom", vine_boom), ("record_scratch", record_scratch)]:
+        save(os.path.join(out, name + ".wav"), fn()); print("wrote", name)
