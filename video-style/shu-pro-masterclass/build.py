@@ -41,7 +41,7 @@ SHOTS = [
     ('main', 98.6, 2, ''), ('main', 104.8, 2, ''), ('main', 128.0, 4, ''), ('main', 160.0, 4, ''),
     ('main', 168.6, 2, ''), ('main', 212.0, 4, ''),
     # Break – 1 cảnh giữ + 3 nhịp gõ (SHU / PRO / MASTER CLASS)
-    ('main', 176.0, 1, ''), ('main', 151.0, 1, 'flash'), ('main', 185.3, 1, 'flash'), ('net', 0.3, 1, 'flash'),
+    ('main', 176.0, 1, ''), ('main', 151.0, 1, 'flash'), ('main', 119.3, 1, 'flash'), ('net', 0.3, 1, 'flash'),
     # Drop 2 – masterclass
     ('main', 222.4, 2, 'flash'), ('main', 226.0, 2, ''), ('main', 235.0, 2, ''), ('main', 254.0, 2, ''),
     # Kết
