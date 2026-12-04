@@ -84,6 +84,7 @@ def main():
     ap.add_argument('--voice-start', type=float, default=0.95)  # "beautiful makeup ... làn da đẹp"
     ap.add_argument('--voice-end', type=float, default=7.25)
     ap.add_argument('--out', default='recap.mp4')
+    ap.add_argument('--no-text', action='store_true', help='không chèn chữ (để chèn chữ sau bằng add_text.py)')
     a = ap.parse_args()
     srcs = {'main': a.main, 'net': a.net, 'hands': a.hands}
     beats = json.load(open(a.beats))
@@ -123,7 +124,7 @@ def main():
     for k, v in T.items():
         text_png(os.path.join(tmp, k + '.png'), v)
     b = beats
-    overlays = [('logo', b[1], b[12] - 0.05, 0.4), ('logo', b[26], b[28], 0.0),
+    overlays = [] if a.no_text else [('logo', b[1], b[12] - 0.05, 0.4), ('logo', b[26], b[28], 0.0),
                 ('shu', b[67], b[68], 0.0), ('pro', b[68], b[69], 0.0), ('mc', b[69], b[70], 0.0),
                 ('title', b[70], b[86], 0.3), ('end', END_HIT, TOTAL, 0.25)]
     inputs, fc, last = ['-f', 'concat', '-safe', '0', '-i', lst, '-i', a.music], '', '0:v'
