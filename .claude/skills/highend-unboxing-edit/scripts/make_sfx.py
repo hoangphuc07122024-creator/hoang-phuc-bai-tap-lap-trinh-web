@@ -112,6 +112,21 @@ def correct_bell():       # quiz-show "da-DING!": quick pickup note into a big b
     parts += [(0.15 + rng.uniform(0, 0.7), _bell(rng.uniform(4000, 7500), 0.15, 0.03, ((1, 1),)), 0.18) for _ in range(14)]
     return _place(1.6, parts)
 
+def boing():              # cartoon spring "boi-oi-oing" for funny face zooms
+    t = np.arange(int(0.7 * SR)) / SR
+    f = 260 + 140 * np.exp(-t / 0.25) * np.sin(2 * np.pi * 9 * t) + 120 * np.exp(-t / 0.08)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = np.sin(ph) + 0.3 * np.sin(2 * ph)
+    return x * (1 - np.exp(-t / 0.004)) * np.exp(-t / 0.28)
+
+def dun_dun():            # dramatic "dun dun DUN" suspense hits (verdict moments)
+    def hit(f, d):
+        t = np.arange(int(d * SR)) / SR
+        x = sum(a * np.sin(2 * np.pi * f * h * t) for h, a in ((1, 1), (2, .5), (3, .3), (4, .15)))
+        x += 0.6 * np.sin(2 * np.pi * f / 2 * t)
+        return np.tanh(1.8 * x) * (1 - np.exp(-t / 0.005)) * np.exp(-t / (d / 2.5))
+    return _place(1.6, [(0, hit(147, 0.3), 0.7), (0.32, hit(139, 0.3), 0.7), (0.66, hit(131, 0.9), 0.9)])
+
 def wrong():              # classic quiz buzzer: two harsh low blasts
     def blast(d):
         t = np.arange(int(d * SR)) / SR
@@ -134,5 +149,5 @@ def sad_trombone():       # "wah wah wah waaah"
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sfx")
-    for name, fn in [("correct", correct), ("correct_bell", correct_bell), ("wrong", wrong), ("sad_trombone", sad_trombone)]:
+    for name, fn in [("correct", correct), ("correct_bell", correct_bell), ("boing", boing), ("dun_dun", dun_dun), ("wrong", wrong), ("sad_trombone", sad_trombone)]:
         save(os.path.join(out, name + ".wav"), fn()); print("wrote", name)
