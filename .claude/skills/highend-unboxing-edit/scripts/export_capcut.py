@@ -47,8 +47,6 @@ def main():
 
     rows, n = [], 0
     for o in ovs:
-        if o["type"] == "caption":
-            continue
         o = dict(o)
         for k in ("logo", "image"):
             if o.get(k):
@@ -57,6 +55,8 @@ def main():
             im, what = render.overlay_title(W, H, o), " / ".join(x for x in (o.get("top"), o.get("main"), o.get("bottom")) if x)
         elif o["type"] == "product":
             im, what = render.overlay_product(W, H, o, "both"), f"{o.get('brand', '')} - {o.get('name', '')}"
+        elif o["type"] == "caption":            # keep the exact font / accent colour / slant as a PNG layer too
+            im, what = render.overlay_caption(W, H, o), o["text"].replace("*", "")
         elif o["type"] == "sticker":
             im, what = render.overlay_sticker(W, H, o), os.path.basename(o["image"])
             shutil.copy(o["image"], os.path.join(out, "sticker_goc", os.path.basename(o["image"])))
@@ -71,6 +71,20 @@ def main():
             if os.path.exists(f):
                 shutil.copy(f, os.path.join(out, "am_thanh", sfx + ".wav"))
         rows.append([n, ts(o["start"], "."), ts(o["end"], "."), round(o["end"] - o["start"], 2), o["type"], what, name, sfx])
+    vos = plan.get("voiceovers", [])
+    if vos:
+        import subprocess
+        dur = float(plan.get("_duration") or max(v["start"] + 3 for v in vos) + 1)
+        ins, flt = [], []
+        for i, v in enumerate(vos):
+            f = p(v["src"]); shutil.copy(f, os.path.join(out, "am_thanh", os.path.basename(f)))
+            ins += ["-i", f]
+            ms = int(round(float(v["start"]) * 1000))
+            flt.append(f"[{i}:a]atrim={v.get('in', 0)}:{v.get('out', 3)},volume={v.get('volume', 1)},adelay={ms}|{ms},apad[a{i}]")
+            rows.append(["sfx", ts(v["start"], "."), "", "", "tieng", os.path.basename(f), "", f"{v.get('volume', 1):.2f}"])
+        flt.append("".join(f"[a{i}]" for i in range(len(vos))) + f"amix=inputs={len(vos)}:normalize=0,atrim=0:{dur:.2f}[o]")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", ";".join(flt), "-map", "[o]", "-ar", "48000",
+                        os.path.join(out, "TIENG_HIEU_UNG_dat_san.wav")], check=True)
     with open(os.path.join(out, "moc_thoi_gian.csv"), "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
         w.writerow(["#", "bat_dau", "ket_thuc", "do_dai_s", "loai", "noi_dung", "file_png", "tieng"])
@@ -85,21 +99,19 @@ Khung hình: 9:16, 1080x1920, 30fps.
 1. Tạo dự án mới > Nhập "video_sach_khong_chu.mp4" (đã cắt, đã chỉnh mặt, đã có tiếng nói, CHƯA có chữ).
    Kéo vào dòng thời gian chính, bắt đầu ở 00:00.
 
-2. Phụ đề ({len(caps)} dòng): Văn bản (Text) > Phụ đề cục bộ / Nhập phụ đề (Import captions) > chọn "phu_de.srt".
-   Sau đó chọn tất cả phụ đề để đổi kiểu chữ một lần (gợi ý: Be Vietnam Pro / Montserrat SemiBold, trắng,
-   bóng đổ mềm, vị trí ngang ngực ~53% chiều cao). Từ khoá có thể tô màu hồng nhạt #FFB6DE thủ công.
-
-3. Tiêu đề, nhãn sản phẩm, sticker: thư mục "lop_chu".
+2. Chữ + sticker GIỮ NGUYÊN KIỂU: thư mục "lop_chu" (cả {len(caps)} dòng chữ, tiêu đề, sticker, logo).
    Mỗi file là ảnh PNG trong suốt full khung 1080x1920 -> kéo vào track Lớp phủ (Overlay), để "Vừa khung" (Fit),
    KHÔNG cần căn vị trí. Tên file ghi sẵn giây bắt đầu và kết thúc, ví dụ
    "02_0010.07-0013.47_product.png" = đặt ở 10.07s, kéo dài tới 13.47s.
    Animation vào/ra: KHÔNG (để giữ kiểu chữ "bật" cứng như video mẫu).
-   Muốn tự đổi chữ: dùng moc_thoi_gian.csv để biết nội dung và gõ lại bằng Text của CapCut.
+   Hiệu ứng nảy/rung của chữ là của bản render; trong CapCut tự thêm Hoạt ảnh > Vào (vd. "Phóng to", "Nảy") nếu muốn.
+   Muốn đổi nội dung chữ: xoá ảnh PNG đó và gõ lại bằng Văn bản của CapCut,
+   hoặc Nhập phụ đề (Import captions) file "phu_de.srt" để có sẵn chữ thật, sửa được trực tiếp.
 
 4. Sticker gốc (để tự phóng to/di chuyển): thư mục "sticker_goc".
 
-5. Tiếng hiệu ứng: bản này đang TẮT. Nếu muốn thêm, kéo file trong "am_thanh" (nếu có) vào track âm thanh
-   đúng giây bắt đầu của lớp chữ/sticker, âm lượng ~20%.
+5. Tiếng hiệu ứng: kéo "TIENG_HIEU_UNG_dat_san.wav" (nếu có) vào track âm thanh ở 00:00 — mọi tiếng đã nằm đúng giây.
+   Muốn sửa từng tiếng: dùng các file lẻ trong "am_thanh" + dòng "sfx" trong moc_thoi_gian.csv (giây + âm lượng).
 
 6. Xuất: 1080p, 30fps.
 """
