@@ -95,7 +95,10 @@ STRONG = {"dy": 3, "blur": 9, "color": (0, 0, 0, 170)}
 
 
 def shadow_of(o):
-    return STRONG if o.get("shadow") == "strong" else SOFT
+    sh = o.get("shadow")
+    if isinstance(sh, dict):                     # custom, e.g. a soft white glow behind dark text
+        d = dict(SOFT); d.update(sh); d["color"] = tuple(d["color"]); return d
+    return STRONG if sh == "strong" else SOFT
 
 
 def overlay_title(W, H, o):
@@ -173,7 +176,9 @@ def overlay_caption(W, H, o):
     """Spoken-line caption. Wraps to max_width, centred; words wrapped in *stars* get the accent
     colour (keywords). y is the vertical centre of the block."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    f = font(SANS, W * o.get("size", 0.048))
+    fp = o.get("font", SANS)                     # e.g. "Oswald.ttf" (+ "weight": 700) or "Inter-Light.otf"
+    fp = fp if os.path.isabs(fp) else os.path.join(FONTS, fp)
+    f = font(fp, W * o.get("size", 0.048), weight=o.get("weight"))
     base_col = tuple(o.get("color", [255, 255, 255, 255]))
     acc_col = tuple(o.get("accent", [255, 182, 222, 255]))
     # tokens: (word, accent?)
@@ -204,13 +209,16 @@ def overlay_caption(W, H, o):
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sd = ImageDraw.Draw(shadow)
     for words, lw in lines:
-        x = (W - lw) / 2
+        ax = W * o.get("x", 0.5)                 # horizontal anchor: centre, or left edge with "align": "left"
+        x = ax if o.get("align") == "left" else ax - lw / 2
         for w, a, ww in words:
             sd.text((x, y + sh["dy"]), w, font=f, fill=sh["color"])
             d.text((x, y), w, font=f, fill=acc_col if a else base_col)
             x += ww + space
         y += lh
     out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    if sh.get("spread"):                          # thicken the shadow into a halo before blurring
+        shadow = shadow.filter(ImageFilter.MaxFilter(int(sh["spread"]) | 1))
     out.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(sh["blur"])))
     out.alpha_composite(img)
     if o.get("rotate"):                          # slanted "comment" text (degrees, + = counter-clockwise)
