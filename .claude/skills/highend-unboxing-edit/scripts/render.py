@@ -212,8 +212,9 @@ def overlay_caption(W, H, o):
         ax = W * o.get("x", 0.5)                 # horizontal anchor: centre, or left edge with "align": "left"
         x = ax if o.get("align") == "left" else ax - lw / 2
         for w, a, ww in words:
-            sd.text((x, y + sh["dy"]), w, font=f, fill=sh["color"])
-            d.text((x, y), w, font=f, fill=acc_col if a else base_col)
+            sw, sc = (o.get("stroke") or [0, [0, 0, 0, 255]])        # outlined meme text: "stroke": [px, rgba]
+            sd.text((x, y + sh["dy"]), w, font=f, fill=sh["color"], stroke_width=int(sw), stroke_fill=sh["color"])
+            d.text((x, y), w, font=f, fill=acc_col if a else base_col, stroke_width=int(sw), stroke_fill=tuple(sc))
             x += ww + space
         y += lh
     out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -277,6 +278,9 @@ def build_overlays(plan, W, H, fps, tmp):
     for i, o in enumerate(plan.get("overlays", [])):
         s, e = float(o["start"]), float(o["end"])
         t = o["type"]
+        if t == "movie":                         # pre-rendered transparent clip (png-codec .mov), placed at pixel x,y
+            out.append((o["path"], s, e, int(o.get("x", 0)), int(o.get("y", 0))))
+            continue
         if t == "title":
             imgs = [(overlay_title(W, H, o), s, e)]
         elif t == "product":
